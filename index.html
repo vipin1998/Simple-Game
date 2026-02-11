@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Our Puzzle Game ❤️</title>
+
+<style>
+body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, sans-serif;
+    background: linear-gradient(135deg, #667eea, #764ba2);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    color: white;
+}
+
+h1 {
+    margin: 15px 0 5px;
+    text-align: center;
+}
+
+.controls {
+    text-align: center;
+    margin-bottom: 10px;
+}
+
+input, select, button {
+    padding: 8px;
+    border-radius: 8px;
+    border: none;
+    margin: 5px;
+    font-size: 14px;
+}
+
+button {
+    background: #ff6fa5;
+    color: white;
+    font-weight: bold;
+}
+
+#puzzle {
+    width: 92vw;
+    max-width: 500px;
+    aspect-ratio: 1;
+    display: grid;
+    gap: 2px;
+    background: white;
+    touch-action: none;
+    border-radius: 12px;
+    overflow: hidden;
+}
+
+.tile {
+    background-size: 100% 100%;
+    cursor: grab;
+    transition: transform 0.25s ease, box-shadow 0.2s ease;
+}
+
+.tile:active {
+    cursor: grabbing;
+    transform: scale(1.05);
+    z-index: 2;
+}
+
+#stats {
+    margin: 10px;
+}
+
+#message {
+    display: none;
+    font-size: 20px;
+    margin-top: 10px;
+    animation: pop 0.6s ease forwards;
+}
+
+@keyframes pop {
+    0% { transform: scale(0.5); opacity: 0; }
+    100% { transform: scale(1); opacity: 1; }
+}
+
+canvas {
+    position: fixed;
+    pointer-events: none;
+    top: 0;
+    left: 0;
+}
+</style>
+</head>
+<body>
+
+<h1>💖 Our Memory Puzzle 💖</h1>
+
+<div class="controls">
+    <input type="file" id="imageUpload" accept="image/*">
+    <select id="gridSize">
+        <option value="3">3 x 3</option>
+        <option value="4" selected>4 x 4</option>
+        <option value="5">5 x 5</option>
+    </select>
+    <button onclick="startGame()">Start</button>
+</div>
+
+<div id="stats">
+    Moves: <span id="moves">0</span> |
+    Time: <span id="time">0</span>s
+</div>
+
+<div id="puzzle"></div>
+<div id="message">🎉 Perfect! We Did It! ❤️</div>
+<canvas id="confetti"></canvas>
+
+<script>
+let size = 4;
+let tiles = [];
+let moves = 0;
+let timer = 0;
+let interval;
+let imageSrc = "";
+let draggedIndex = null;
+
+const puzzle = document.getElementById("puzzle");
+
+document.getElementById("imageUpload").addEventListener("change", function(e) {
+    const reader = new FileReader();
+    reader.onload = function(event) {
+        imageSrc = event.target.result;
+    };
+    reader.readAsDataURL(e.target.files[0]);
+});
+
+function startGame() {
+    if (!imageSrc) {
+        alert("Please upload an image first ❤️");
+        return;
+    }
+
+    size = parseInt(document.getElementById("gridSize").value);
+    puzzle.style.gridTemplateColumns = `repeat(${size}, 1fr)`;
+
+    tiles = Array.from({length: size*size}, (_, i) => i);
+    shuffleSolvable();
+    moves = 0;
+    timer = 0;
+    document.getElementById("moves").textContent = moves;
+    document.getElementById("time").textContent = timer;
+    document.getElementById("message").style.display = "none";
+
+    clearInterval(interval);
+    interval = setInterval(() => {
+        timer++;
+        document.getElementById("time").textContent = timer;
+    }, 1000);
+
+    render();
+}
+
+function shuffleSolvable() {
+    do {
+        for (let i = tiles.length - 1; i > 0; i--) {
+            const j = Math.floor(Math.random() * (i + 1));
+            [tiles[i], tiles[j]] = [tiles[j], tiles[i]];
+        }
+    } while (!isSolvable() || isSolved());
+}
+
+function isSolvable() {
+    let inversions = 0;
+    for (let i = 0; i < tiles.length; i++) {
+        for (let j = i + 1; j < tiles.length; j++) {
+            if (tiles[i] > tiles[j]) inversions++;
+        }
+    }
+    return inversions % 2 === 0;
+}
+
+function render() {
+    puzzle.innerHTML = "";
+
+    tiles.forEach((val, index) => {
+        const tile = document.createElement("div");
+        tile.className = "tile";
+        tile.draggable = true;
+
+        const row = Math.floor(val / size);
+        const col = val % size;
+
+        tile.style.backgroundImage = `url(${imageSrc})`;
+        tile.style.backgroundSize = `${size*100}% ${size*100}%`;
+        tile.style.backgroundPosition = `${(col/(size-1))*100}% ${(row/(size-1))*100}%`;
+
+        tile.addEventListener("dragstart", () => draggedIndex = index);
+        tile.addEventListener("dragover", e => e.preventDefault());
+        tile.addEventListener("drop", () => trySwap(index));
+
+        // Touch Support
+        tile.addEventListener("touchstart", () => draggedIndex = index);
+        tile.addEventListener("touchend", (e) => {
+            const target = document.elementFromPoint(
+                e.changedTouches[0].clientX,
+                e.changedTouches[0].clientY
+            );
+            if (target && target.classList.contains("tile")) {
+                const dropIndex = Array.from(puzzle.children).indexOf(target);
+                trySwap(dropIndex);
+            }
+        });
+
+        puzzle.appendChild(tile);
+    });
+}
+
+function trySwap(targetIndex) {
+    if (draggedIndex === null) return;
+
+    if (isAdjacent(draggedIndex, targetIndex)) {
+        [tiles[draggedIndex], tiles[targetIndex]] =
+        [tiles[targetIndex], tiles[draggedIndex]];
+
+        moves++;
+        document.getElementById("moves").textContent = moves;
+
+        render();
+
+        if (isSolved()) {
+            clearInterval(interval);
+            celebrate();
+        }
+    }
+
+    draggedIndex = null;
+}
+
+function isAdjacent(i, j) {
+    const r1 = Math.floor(i / size), c1 = i % size;
+    const r2 = Math.floor(j / size), c2 = j % size;
+    return (Math.abs(r1 - r2) + Math.abs(c1 - c2)) === 1;
+}
+
+function isSolved() {
+    return tiles.every((v, i) => v === i);
+}
+
+/* 🎉 Celebration */
+function celebrate() {
+    document.getElementById("message").style.display = "block";
+    startConfetti();
+}
+
+/* Confetti */
+const canvas = document.getElementById("confetti");
+const ctx = canvas.getContext("2d");
+canvas.width = window.innerWidth;
+canvas.height = window.innerHeight;
+
+let confetti = [];
+
+function startConfetti() {
+    confetti = [];
+    for (let i = 0; i < 200; i++) {
+        confetti.push({
+            x: Math.random() * canvas.width,
+            y: Math.random() * canvas.height,
+            r: Math.random() * 6 + 4,
+            d: Math.random() * 50,
+            color: `hsl(${Math.random()*360},100%,50%)`
+        });
+    }
+    drawConfetti();
+}
+
+function drawConfetti() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    confetti.forEach(c => {
+        ctx.beginPath();
+        ctx.fillStyle = c.color;
+        ctx.arc(c.x, c.y, c.r, 0, Math.PI*2);
+        ctx.fill();
+        c.y += 2;
+        if (c.y > canvas.height) c.y = 0;
+    });
+    requestAnimationFrame(drawConfetti);
+}
+</script>
+
+</body>
+</html>
